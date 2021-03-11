@@ -78,3 +78,62 @@ So we can proceed like this : </br>
 > NumberedFileInputSplit split2 = new NumberedFileInputSplit("/path/to/files/prefix-%03d.suffix",1,5); // if numbered labeled starting with zero.
 > URI[] split1Uris = split1.locations();
 > ~~~
+
+* # Cleaning, Transforming, Saving and Analyzing Data
+### 1. Cleaning And Transforming Data
+Before all, we need to be familiar with some notions like **Record, RecordReader, RecordWriter, Writable and Schema** : </br>
+
+* **Record** : In **DataVec** a record represents a single entry in a dataset. But most of the time you do not manipulate records directly.
+* **RecordReader** : Allow iterating records in a dataset from storage to load data in DataVec and they return writable.
+* **Writable** : In DataVec a writable describes each column in a record and they are used to convert each record to a **Tensor/ND-Array format**.
+* **Schema** : In reality Data are always dirty. So it is quite rare to find files that have zero errors. So **Schemas** allow us maintain the meaning of the data before using them in something like training a neural Network. </br>
+We are going to see here an example of a schema of our iris dataset. But before scheming we pass our **FileSplit** into a record reader.
+
+> ~~~
+> String path = "C:/deeplearning4j-tutorials/data/iris.data";
+> FileSplit fileSplit = new FileSplit(new File(path));
+> // We skip the fist line of our dataset and we precise the  delimiter character a comma in our case       
+> RecordReader rr = new CSVRecordReader(1, ',');
+> rr.initialize(fileSplit); // the we initialize the record reader
+> ~~~
+So we can create our schema to describe how we will transform our data 
+
+~~~
+Schema schema = new Schema.Builder()
+         .addColumnsString("Sepal Length", "Sepal Width", "Petal Length", "Petal Width")
+         .addColumnCategorical("Species", "Iris-setosa", "Iris-versicolor", "Iris-virginica")
+         .build();
+~~~
+The schema Builder has more different options but we do not describe all here, So for more details refer to the documentation or the official website of **Deeplearning4j** 
+
+Now, as we have our schema, we are going to Transform our data By using **TransformProcess and LocalTransform** to Transform our categorical data to Integer. Notice that if you use **Spark** The process is defferent :
+~~~
+ List<List<Writable>> originalData = new ArrayList<>();
+ while (rr.hasNext()) {
+     originalData.add(rr.next());
+ } 
+ rr.close();
+ TransformProcess tProcess = new TransformProcess.Builder(schema)
+       .categoricalToInteger("Species")
+       .build();
+ List<List<Writable>> processedData = LocalTransformExecutor.execute(originalData, tProcess);        
+~~~ 
+Similarly the Transform Process has more different options that we did not use here so **Documentation for more details**.
+### 2.Saving Our Transformed Data
+After Data processing, we can now save the data by using a **RecordWriter** like CSVRecordWriter in this example.
+~~~
+File output = new File("C:/deeplearning4j-tutorials/data/iris-proc.csv");
+RecordWriter rw = new CSVRecordWriter();
+Partitioner p = new NumberOfRecordsPartitioner(); 
+rw.initialize(new FileSplit(output), p);  
+rw.writeBatch(processedData); 
+rw.close();
+~~~ 
+### 3. Data Analysis
+Sometimes Data are too large or too abstract that it is very difficult to analyze and estimate **Statistics** on certain columns or patterns manually.
+DataVec comes with some helper utilities for performing a data analysis, and maximums, means, minimums, and other useful metrics.
+~~~
+DataAnalysis analysis = AnalyzeLocal.analyze(schema, rr);
+HtmlAnalysis.createHtmlAnalysisFile(analysis, new File("C:/deeplearning4j-tutorials/data/iris-html-analysis.html"));
+System.out.println(analysis);
+~~~
